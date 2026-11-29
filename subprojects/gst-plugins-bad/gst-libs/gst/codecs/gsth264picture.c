@@ -722,23 +722,9 @@ gst_h264_dpb_needs_bump (GstH264Dpb * dpb, GstH264Picture * to_insert,
     if (gst_h264_dpb_get_interlaced (dpb))
       goto normal_bump;
 
-    /* Equal to normal bump. */
-    if (!gst_h264_dpb_has_empty_frame_buffer (dpb))
-      goto normal_bump;
-
     /* In case of POC type 2, decoding order is equal to output order */
     if (picture->pic_order_cnt_type == 2) {
       GST_TRACE ("POC type == 2, bumping");
-      return TRUE;
-    }
-
-    /* 7.4.1.2.2: The values of picture order count for the coded pictures
-       in consecutive access units in decoding order containing non-reference
-       pictures shall be non-decreasing. Safe. */
-    if (dpb->last_output_non_ref && !is_ref_picture) {
-      g_assert (dpb->last_output_poc < G_MAXINT32);
-      GST_TRACE ("Continuous non-reference frame poc: %d -> %d,"
-          " bumping for low-latency.", dpb->last_output_poc, lowest_poc);
       return TRUE;
     }
 
@@ -761,6 +747,23 @@ gst_h264_dpb_needs_bump (GstH264Dpb * dpb, GstH264Picture * to_insert,
             dpb->last_output_poc, lowest_index, dpb->max_num_reorder_frames);
         return TRUE;
       }
+    }
+
+    /* Equal to normal bump. The two rules above follow from the bitstream,
+       so they also apply to a full DPB: after the current picture is stored
+       the normal rules never bump, and with a DPB of one frame every picture
+       would wait for the next one. */
+    if (!gst_h264_dpb_has_empty_frame_buffer (dpb))
+      goto normal_bump;
+
+    /* 7.4.1.2.2: The values of picture order count for the coded pictures
+       in consecutive access units in decoding order containing non-reference
+       pictures shall be non-decreasing. Safe. */
+    if (dpb->last_output_non_ref && !is_ref_picture) {
+      g_assert (dpb->last_output_poc < G_MAXINT32);
+      GST_TRACE ("Continuous non-reference frame poc: %d -> %d,"
+          " bumping for low-latency.", dpb->last_output_poc, lowest_poc);
+      return TRUE;
     }
 
     /* Bump leading picture with the negative POC if already found positive
